@@ -742,13 +742,15 @@ Bare CLI executables are not stapled: the DMG is the notarized/stapled container
 The ZIP is repacked from its actual final mounted component, preserving the
 existing `.4dbase` layout without introducing an application `Contents/` tree.
 
-### Version policy and seven Apple secrets
+### Version policy and Apple secrets
 
 `release-policy.json` is independent of template identity and is preserved by
 initialization. It defaults to
 `{"schema":1,"apple_notarized_versions":[]}`. List exact component versions
 without `v` to require signed releases; commit the policy before running Publish
-for that next version. A missing policy or unlisted version means unsigned, malformed
+for that next version. Or set the list to exactly `["*"]` to sign **every**
+version with no per-release policy edit (`"*"` cannot be mixed with versions).
+A missing policy or unlisted version means unsigned, malformed
 policy fails closed. Manual release `require_apple_signing` and the helper's
 `--require-apple-signing` can only escalate, never downgrade policy.
 `scripts/sign_release.py policy --root .` emits `apple_signing` without accessing
@@ -801,7 +803,7 @@ YAML, logs, package metadata or a PR.
 | `NOTARYTOOL_APPLE_ID` | The Apple account **email address** authorized to notarize for the Developer team. |
 | `NOTARYTOOL_TEAM_ID` | The Apple Developer **Team ID** for the signing identity and notarization account. |
 | `NOTARYTOOL_PASSWORD` | An Apple **app-specific password** for notarization, **not the normal Apple account login password**. |
-| `CODESIGN_APPLE_ID` | Despite the misleading name, the full **Developer ID Application signing identity**, such as `Developer ID Application: Organization (TEAMID)`, or its certificate **SHA-1 identity fingerprint**. **Not an email address.** |
+| `CODESIGN_APPLE_ID` | **Optional.** Not needed: the signing identity is read from the temporary keychain that holds the imported `.p12`, which must contain exactly one Developer ID Application identity whose team is `NOTARYTOOL_TEAM_ID`. If set, it pins that identity and the release fails when they differ. Value: the full identity, such as `Developer ID Application: Organization (TEAMID)`, or its SHA-1 fingerprint. **Not an email address.** |
 
 Keep public compiler pins/hosted opt-in under package metadata and Actions
 **Variables**, not Secrets. GitHub supplies the restricted publish job's
