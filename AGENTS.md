@@ -208,7 +208,7 @@ Update these surfaces together, preserving reusable infrastructure:
    actual compiler and verify the new class appears; never retain stale Greeting
    completion metadata.
 8. Redistribution notices under `component/<name>/Resources/licenses/`, and icon
-   source/generated icons only if the feature requires artwork changes.
+   artwork only through `assets/logo.png` when the feature requires it.
 
 Keep `_CLI`, `_Process` and `_CaptureError` generic. Feature validators and
 algorithms belong in feature classes/CLI, not the process adapter. Add exact
@@ -542,7 +542,7 @@ Only the version and publication jobs receive built-in `GITHUB_TOKEN` write
 permission; no personal token is required. Branch rules must permit the bot's
 non-force main commit; rejection fails closed rather than bypassing protection.
 
-### Two workflows: CI and manual Publish
+### CI, manual Publish, and Icons
 
 After the dispatch-capable workflow is merged to the **default branch**, open
 **Actions → CI → Run workflow** and select a branch for ordinary validation.
@@ -561,8 +561,9 @@ It never publishes or marks unexecuted Intel/Windows 4D as passed. Its default
 inspection path is unsigned; release signing uses the explicit
 `--require-apple-signing` path documented below.
 
-Keep exactly `.github/workflows/ci.yml` (**CI**) and `publish.yml` (**Publish**).
-**Actions → Publish → Run workflow** accepts **mode** patch/minor/major, default
+Keep exactly `.github/workflows/ci.yml` (**CI**), `publish.yml` (**Publish**) and
+`icons.yml` (**Icons**); Icons only regenerates derived icon files when
+`assets/logo.png` changes. **Actions → Publish → Run workflow** accepts **mode** patch/minor/major, default
 patch, and requires **main**. It does not accept or require an existing tag.
 `bump_release.py next --mode MODE` uses the highest stable `X.Y.Z` tag (including
 legacy `vX.Y.Z` history only as a migration baseline), ignoring prereleases and
@@ -705,10 +706,17 @@ cross-build or optional skipped workflow as passed.
 
 ## 8. Icons, licensing and optional signing
 
-Edit original `assets/icon-source.svg` within the supported rectangle/polygon
-renderer; regenerate **both** Resources icons. `logo.png` is real RGBA PNG and
-`logo.svg` embeds its byte-identical PNG data URI: **PNG-in-SVG**, not the reverse.
-For arbitrary artwork use a pinned real SVG rasterizer. Never rename SVG to PNG.
+The logo artwork source is `assets/logo.png`: a valid non-empty square PNG of
+any supported bit depth/color type (ancillary chunks such as `sRGB`/`eXIf` are
+allowed), with decoded image data bounded to 64 MiB. `assets/logo.svg` is
+derived from it — a 64x64 SVG with one `<image>` whose data URI is the
+byte-identical PNG: **PNG-in-SVG**, not the reverse. `scripts/generate_icons.py`
+copies `logo.png`/`logo.svg` into `component/<name>/Resources/`; never hand-edit
+those generated copies or rename SVG to PNG. Update only `assets/logo.png` and
+push: the **Icons** workflow (`icons.yml`) derives and commits the generated
+files, while `python3 scripts/generate_icons.py --check` (run by CI and
+`accept_local.py`) verifies byte equality. `ci_config.py assemble` derives the
+same copies at build time, and `package_component.py` requires both icons.
 
 The scaffold is MIT; retain its copyright/license. Review all bundled tools,
 static libraries and language runtimes separately and include required notices

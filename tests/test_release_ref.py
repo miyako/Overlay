@@ -147,13 +147,18 @@ class ReleaseRefTests(unittest.TestCase):
             with self.subTest(tag=tag), self.assertRaisesRegex(ValueError, "template.json version"):
                 ci_config.load_config(ROOT, tag=tag)
 
-    def test_only_ci_and_publish_with_main_only_version_and_exact_sha_builds(self):
+    def test_ci_icons_and_publish_with_main_only_version_and_exact_sha_builds(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        icons = (ROOT / ".github/workflows/icons.yml").read_text(encoding="utf-8")
         release = (ROOT / ".github/workflows/publish.yml").read_text(encoding="utf-8")
         self.assertEqual(sorted(path.name for path in (ROOT / ".github/workflows").iterdir()),
-                         ["ci.yml", "publish.yml"])
+                         ["ci.yml", "icons.yml", "publish.yml"])
         self.assertTrue(ci.startswith("name: CI\n"))
+        self.assertTrue(icons.startswith("name: Icons\n"))
         self.assertTrue(release.startswith("name: Publish\n"))
+        self.assertIn("paths: ['assets/logo.png']", icons)
+        self.assertIn("python scripts/generate_icons.py", icons)
+        self.assertIn('git push origin "HEAD:${{ github.ref_name }}"', icons)
         self.assertIn("branches: ['**']", ci)
         self.assertNotIn("  push:", release)
         self.assertNotIn("version_tag:", release)

@@ -11,6 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("initialize", ROOT / "scripts" / "initialize.py")
 initializer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(initializer)
+icons_spec = importlib.util.spec_from_file_location("generate_icons", ROOT / "scripts" / "generate_icons.py")
+icons = importlib.util.module_from_spec(icons_spec)
+icons_spec.loader.exec_module(icons)
 
 
 class InitializerTests(unittest.TestCase):
@@ -127,31 +130,49 @@ class InitializerTests(unittest.TestCase):
 
 
 class IconTests(unittest.TestCase):
-    def test_png_is_real_rgba_and_exact_svg_payload(self):
-        import base64
+    def chunk(self, kind, payload):
         import struct
         import zlib
+        return (struct.pack(">I", len(payload)) + kind + payload
+                + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF))
+
+    def make_png(self, width=1, height=1, color_type=2):
+        import struct
+        import zlib
+        channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color_type]
+        ihdr = struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0)
+        chunks = [self.chunk(b"IHDR", ihdr)]
+        if color_type == 3:
+            chunks.append(self.chunk(b"PLTE", b"\x00\x00\x00"))
+        scanline = b"\x00" + b"\x00" * (width * channels)
+        chunks.extend((self.chunk(b"IDAT", zlib.compress(scanline * height)),
+                       self.chunk(b"IEND", b"")))
+        return b"\x89PNG\r\n\x1a\n" + b"".join(chunks)
+
+    def svg_embedded_png(self, path):
+        import base64
+        svg = path.read_text(encoding="utf-8")
+        marker = 'xlink:href="data:image/png;base64,'
+        start = svg.index(marker) + len(marker)
+        end = svg.index('" y="0"/>', start)
+        return base64.b64decode(svg[start:end], validate=True)
+
+    def test_png_validator_accepts_varied_square_pngs(self):
+        for color_type in (0, 2, 3, 4, 6):
+            with self.subTest(color_type=color_type):
+                icons.validate_png(self.make_png(color_type=color_type))
+        with self.assertRaisesRegex(ValueError, "square"):
+            icons.validate_png(self.make_png(width=2, height=1))
+        with self.assertRaisesRegex(ValueError, "not a PNG"):
+            icons.validate_png(b"not a PNG")
+
+    def test_png_is_valid_and_exact_svg_payload(self):
         name = json.loads((ROOT / "template.json").read_text())["repository"]
         resources = ROOT / "component" / name / "Resources"
-        png = (resources / "logo.png").read_bytes()
-        self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
-        self.assertEqual(struct.unpack(">IIBBBBB", png[16:29]), (1024, 1024, 8, 6, 0, 0, 0))
-        position = 8
-        compressed = b""
-        kinds = []
-        while position < len(png):
-            length = struct.unpack(">I", png[position:position + 4])[0]
-            kind = png[position + 4:position + 8]
-            payload = png[position + 8:position + 8 + length]
-            checksum = struct.unpack(">I", png[position + 8 + length:position + 12 + length])[0]
-            self.assertEqual(checksum, zlib.crc32(kind + payload) & 0xffffffff)
-            kinds.append(kind)
-            if kind == b"IDAT":
-                compressed += payload
-            position += length + 12
-        self.assertEqual(kinds, [b"IHDR", b"IDAT", b"IEND"])
-        self.assertEqual(len(zlib.decompress(compressed)), 1024 * (1 + 1024 * 4))
-        svg = ET.parse(resources / "logo.svg").getroot()
-        href = svg[0].attrib["{http://www.w3.org/1999/xlink}href"]
-        self.assertTrue(href.startswith("data:image/png;base64,"))
-        self.assertEqual(base64.b64decode(href.split(",", 1)[1], validate=True), png)
+        source = (ROOT / "assets" / "logo.png").read_bytes()
+        icons.validate_png(source)
+        expected_svg = icons.render_svg(source)
+        self.assertEqual((resources / "logo.png").read_bytes(), source)
+        self.assertEqual((ROOT / "assets" / "logo.svg").read_bytes(), expected_svg)
+        self.assertEqual((resources / "logo.svg").read_bytes(), expected_svg)
+        self.assertEqual(self.svg_embedded_png(resources / "logo.svg"), source)

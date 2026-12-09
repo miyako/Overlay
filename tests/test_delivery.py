@@ -22,6 +22,7 @@ import ci_config
 import package_component
 from compile_component import input_digest, output_digest
 from build_provenance import record
+from generate_icons import render_svg
 
 
 def synthetic_universal():
@@ -152,6 +153,8 @@ class DeliveryTests(unittest.TestCase):
             path.write_bytes(synthetic_pe() if target == "windows-x64" else b"mock native slice")
             record(self.root, target, path, True, "synthetic test")
             inputs.append(path)
+        (self.root / "assets").mkdir()
+        (self.root / "assets" / "logo.png").write_bytes((ROOT / "assets" / "logo.png").read_bytes())
         with patch.dict(os.environ, {}, clear=True), patch("build_provenance.commit", return_value=None), patch.object(ci_config.subprocess, "run") as run:
             destination = ci_config.assemble(self.root)
         self.assertEqual(run.call_args_list, [
@@ -162,6 +165,9 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(destination, self.mac.parent.parent)
         self.assertEqual(self.mac.stat().st_mode & 0o777, 0o755)
         self.assertEqual(self.windows.read_bytes(), inputs[2].read_bytes())
+        self.assertEqual((destination.parent / "logo.png").read_bytes(), (ROOT / "assets" / "logo.png").read_bytes())
+        self.assertEqual((destination.parent / "logo.svg").read_bytes(),
+                         render_svg((ROOT / "assets" / "logo.png").read_bytes()))
 
     def test_all_languages_preserve_repository_release_asset_identity(self):
         for language in ("go", "rust", "cpp"):
@@ -240,6 +246,19 @@ class DeliveryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing regular native resource"):
                 self.package()
             resource.write_bytes(content)
+
+    def test_missing_or_empty_component_icon_fails(self):
+        for name in ("logo.svg", "logo.png"):
+            logo = self.component / "Resources" / name
+            original = logo.read_bytes()
+            for empty in (False, True):
+                if empty:
+                    logo.write_bytes(b"")
+                else:
+                    logo.unlink()
+                with self.assertRaisesRegex(ValueError, "component icon is missing"):
+                    self.package()
+            logo.write_bytes(original)
 
     def test_selected_runtime_notice_missing_or_empty_fails(self):
         notice = self.component / "Resources/licenses/Go-LICENSE.txt"
