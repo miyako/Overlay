@@ -157,12 +157,14 @@ class IconTests(unittest.TestCase):
         end = svg.index('" y="0"/>', start)
         return base64.b64decode(svg[start:end], validate=True)
 
-    def test_png_validator_accepts_varied_square_pngs(self):
-        for color_type in (0, 2, 3, 4, 6):
-            with self.subTest(color_type=color_type):
-                icons.validate_png(self.make_png(color_type=color_type))
-        with self.assertRaisesRegex(ValueError, "square"):
-            icons.validate_png(self.make_png(width=2, height=1))
+    def test_png_validator_requires_512x512_rgba(self):
+        icons.validate_png(self.make_png(width=512, height=512, color_type=6))
+        for kwargs in ({"width": 2, "height": 1},
+                       {"width": 512, "height": 512, "color_type": 2},
+                       {"width": 256, "height": 256, "color_type": 6}):
+            with self.subTest(**kwargs):
+                with self.assertRaisesRegex(ValueError, "512x512"):
+                    icons.validate_png(self.make_png(**kwargs))
         with self.assertRaisesRegex(ValueError, "not a PNG"):
             icons.validate_png(b"not a PNG")
 
