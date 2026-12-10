@@ -1,6 +1,6 @@
 {
   "name": "Overlay",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "Native modeless PNG tooltips and clickable overlays",
   "license": "MIT",

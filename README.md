@@ -265,4 +265,4 @@ asynchronously. For native diagnostics:
 
 | Command | Version response |
 |---|---|
-| `overlay-cli --version` | `{"protocol":1,"version":"0.1.2"}` + LF |
+| `overlay-cli --version` | `{"protocol":1,"version":"0.1.3"}` + LF |

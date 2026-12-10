@@ -1,7 +1,7 @@
 #include <csignal>
 #include "overlay.hpp"
 #include <iostream>
-const std::string_view kVersion = "0.1.2";
+const std::string_view kVersion = "0.1.3";
 #ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
