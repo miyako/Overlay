@@ -76,36 +76,61 @@ def redact(text, secrets):
     return text
 
 
-def release_policy(root=ROOT):
-    config = load_config(root, initialized=True)
+POLICY_KEYS = {"schema", "apple_notarized_versions", "windows_authenticode_versions"}
+
+
+def _policy_versions(policy, key):
+    versions = policy.get(key, [])
+    if versions == ["*"]:
+        return "*"
+    if (any(not isinstance(version, str) or not re.fullmatch(SEMVER, version, re.ASCII)
+            for version in versions) or len(set(versions)) != len(versions)):
+        raise SigningError("invalid " + key)
+    return versions
+
+
+def _policy_file(root):
     path = Path(root) / "release-policy.json"
     if not path.exists() and not path.is_symlink():
-        return False
+        return None
     if path.is_symlink() or not path.is_file():
         raise SigningError("release-policy.json must be a regular file")
     policy = json.loads(path.read_text(encoding="utf-8"))
-    if (not isinstance(policy, dict)
-            or set(policy) != {"schema", "apple_notarized_versions"}
-            or type(policy["schema"]) is not int or policy["schema"] != 1
-            or not isinstance(policy["apple_notarized_versions"], list)):
+    if (not isinstance(policy, dict) or not set(policy) <= POLICY_KEYS
+            or type(policy["schema"]) is not int or policy["schema"] != 1):
         raise SigningError("invalid release-policy.json schema")
-    versions = policy["apple_notarized_versions"]
-    if versions == ["*"]:
-        return True  # sign every version; no per-release policy edit needed
-    if (any(not isinstance(version, str) or not re.fullmatch(SEMVER, version, re.ASCII)
-            for version in versions) or len(set(versions)) != len(versions)):
-        raise SigningError("invalid apple_notarized_versions")
-    return config["version"] in versions
+    return policy
 
 
-def policy_command(root=ROOT, env=None, *, require_apple_signing=False):
+def _version_signing(root, key):
+    config = load_config(root, initialized=True)
+    policy = _policy_file(root)
+    if policy is None:
+        return False
+    versions = _policy_versions(policy, key)
+    return versions == "*" or config["version"] in versions
+
+
+def release_policy(root=ROOT):
+    return _version_signing(root, "apple_notarized_versions")
+
+
+def windows_signing_policy(root=ROOT):
+    return _version_signing(root, "windows_authenticode_versions")
+
+
+def policy_command(root=ROOT, env=None, *, require_apple_signing=False,
+                   require_windows_signing=False):
     env = os.environ if env is None else env
-    enabled = release_policy(root) or require_apple_signing
+    apple = release_policy(root) or require_apple_signing
+    windows = windows_signing_policy(root) or require_windows_signing
     if env.get("GITHUB_OUTPUT"):
         with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-            output.write("apple_signing=" + str(enabled).lower() + "\n")
-    print("apple-notarized" if enabled else "unsigned")
-    return enabled
+            output.write("apple_signing=" + str(apple).lower() + "\n")
+            output.write("windows_signing=" + str(windows).lower() + "\n")
+    print("apple-notarized" if apple else "apple-unsigned",
+          "windows-authenticode" if windows else "windows-unsigned")
+    return apple
 
 
 def credentials(env):
@@ -594,10 +619,13 @@ def main(argv=None):
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--require-apple-signing", action="store_true",
                         help="require signing in addition to version policy; never permits a downgrade")
+    parser.add_argument("--require-windows-signing", action="store_true",
+                        help="require Windows Authenticode in addition to version policy; escalation only")
     args = parser.parse_args(argv)
     try:
         if args.command == "policy":
-            policy_command(args.root, require_apple_signing=args.require_apple_signing)
+            policy_command(args.root, require_apple_signing=args.require_apple_signing,
+                           require_windows_signing=args.require_windows_signing)
         else:
             sign_release(args.root, require_apple_signing=args.require_apple_signing)
     except (ValueError, OSError, TypeError, KeyError, zipfile.BadZipFile) as error:

@@ -151,8 +151,19 @@ class ReleaseRefTests(unittest.TestCase):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         icons = (ROOT / ".github/workflows/icons.yml").read_text(encoding="utf-8")
         release = (ROOT / ".github/workflows/publish.yml").read_text(encoding="utf-8")
+        canary = (ROOT / ".github/workflows/windows-signing.yml").read_text(encoding="utf-8")
         self.assertEqual(sorted(path.name for path in (ROOT / ".github/workflows").iterdir()),
-                         ["ci.yml", "icons.yml", "publish.yml"])
+                         ["ci.yml", "icons.yml", "publish.yml", "windows-signing.yml"])
+        self.assertTrue(canary.startswith("name: Windows signing canary\n"))
+        self.assertIn("workflow_dispatch:", canary)
+        self.assertNotIn("  push:", canary)
+        self.assertIn("permissions: {}", canary)
+        self.assertIn("id-token: write", canary)
+        self.assertIn(
+            "uses: miyako/4d-windows-signing/.github/workflows/sign-windows.yml@"
+            "64b109de5473650452815bffe045dc2006abfaf4", canary)
+        self.assertIn("path: build/windows-x64/overlay-cli.exe", canary)
+        self.assertIn("python scripts/windows_signing.py verify", canary)
         self.assertTrue(ci.startswith("name: CI\n"))
         self.assertTrue(icons.startswith("name: Icons\n"))
         self.assertTrue(release.startswith("name: Publish\n"))
@@ -183,11 +194,18 @@ class ReleaseRefTests(unittest.TestCase):
         self.assertIn("fetch-depth: 0", release)
         self.assertIn("source_sha: ${{ needs.version.outputs.source_sha }}", release)
         self.assertIn("release_call: true", release)
-        self.assertEqual(release.count("ref: ${{ needs.version.outputs.source_sha }}"), 2)
+        self.assertEqual(release.count("ref: ${{ needs.version.outputs.source_sha }}"), 3)
         self.assertEqual(release.count('validate --release --tag "$RELEASE_TAG"'), 2)
         self.assertIn('--tool4d .tools/tool4d.app/Contents/MacOS/tool4d --tag "$RELEASE_TAG"', release)
         self.assertIn("--create-tag --publish", release)
         self.assertNotIn("git tag ", release)
+        self.assertIn("windows_signing: ${{ steps.signing_policy.outputs.windows_signing }}", release)
+        self.assertIn(
+            "uses: miyako/4d-windows-signing/.github/workflows/sign-windows.yml@"
+            "64b109de5473650452815bffe045dc2006abfaf4", release)
+        self.assertIn("id-token: write", release)
+        self.assertIn("python scripts/windows_signing.py apply", release)
+        self.assertIn("--require-windows-signing", release)
         self.assertIn("--verify-tag", (ROOT / "scripts/release_assets.py").read_text())
 
     def test_main_guard_rejects_nonmanual_and_nonmain_runs(self):

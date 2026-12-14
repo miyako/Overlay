@@ -12,11 +12,13 @@ from build_provenance import commit, sha256, verify
 from ci_config import ROOT, TARGETS, assemble, load_config, require_tool4d_host
 from compile_component import compile_component
 from package_component import package, unpack_for_test, validate_compile
+import windows_signing
 from release_assets import verify_signing_proof
 from test_4d import test_4d
 
 
-def accept(root, repository, tool4d, tag=None, require_apple_signing=False):
+def accept(root, repository, tool4d, tag=None, require_apple_signing=False,
+           require_windows_signing=False):
     root = Path(root).resolve()
     output = root / "build/hosted-acceptance.json"
     if any(path.is_symlink() for path in (output, *output.parents)):
@@ -30,7 +32,7 @@ def accept(root, repository, tool4d, tag=None, require_apple_signing=False):
         "steps": {name: {"status": "not_run", "reason": "not exercised"} for name in (
             *("cli_test_" + target for target in TARGETS), "assembly", "source_host",
             "compile", "package", "unsigned_compiled_host", "compiled_host", "native_intel_4d", "windows_4d",
-            "signing", "signing_proof", "release_download")},
+            "windows_signing", "signing", "signing_proof", "release_download")},
     }
 
     def save():
@@ -64,6 +66,14 @@ def accept(root, repository, tool4d, tag=None, require_apple_signing=False):
             if manifest.get("execution") != "passed":
                 raise ValueError("hosted acceptance requires native CLI execution: " + target)
             report["steps"]["cli_test_" + target] = {"status": "passed", "details": manifest}
+        record = windows_signing.staged_record(root)
+        if record is None:
+            if require_windows_signing:
+                raise ValueError("policy requires a centrally signed Windows executable")
+            report["steps"]["windows_signing"] = {
+                "status": "not_run", "reason": "no staged Windows signing record"}
+        else:
+            report["steps"]["windows_signing"] = {"status": "passed", "details": record}
         step("assembly", lambda: assemble(root))
         source = step("source_host", lambda: test_4d(root, tool))
         (output.parent / "source-host-status.json").write_text(json.dumps(source, indent=2) + "\n")
@@ -137,9 +147,12 @@ def main():
     parser.add_argument("--tag", help="prefix-free SemVer version tag; no tag is created or published")
     parser.add_argument("--require-apple-signing", action="store_true",
                         help="require the Apple signing helper before exact final ZIP host acceptance")
+    parser.add_argument("--require-windows-signing", action="store_true",
+                        help="require a centrally signed Windows executable in build/windows-x64")
     args = parser.parse_args()
     try:
-        report = accept(args.root, args.repository, args.tool4d, args.tag, args.require_apple_signing)
+        report = accept(args.root, args.repository, args.tool4d, args.tag, args.require_apple_signing,
+                        args.require_windows_signing)
     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
         parser.exit(2, f"hosted acceptance failed (see build/hosted-acceptance.json): {error}\n")
     print(json.dumps({"artifact": report["artifact"], "finished": report["finished"],

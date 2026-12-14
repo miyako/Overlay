@@ -144,6 +144,13 @@ def package(root=ROOT, *, repository=None, tag=None, language=None):
     if component.is_symlink() or component.parent.is_symlink():
         raise ValueError("component directories must not be symlinks")
     validate_resources(component, config["cli"])
+    windows_evidence = component / "Resources" / "bin" / "Windows" / (
+        config["cli"] + ".exe.signing-evidence.json")
+    if (root / "build" / "windows-x64" / "windows-signing.json").is_file():
+        if not windows_evidence.is_file() or windows_evidence.is_symlink():
+            raise ValueError("signed Windows executable requires staged signing evidence")
+    elif windows_evidence.exists():
+        raise ValueError("unsigned Windows executable must not carry signing evidence")
     # 4D's Dependency manager and the 4D Corner show Resources/logo.svg (or logo.png).
     for name in ("logo.svg", "logo.png"):
         logo = component / "Resources" / name

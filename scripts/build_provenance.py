@@ -47,6 +47,11 @@ def verify(root, target, executable):
         raise ValueError("missing build-manifest.json; rebuild all targets from the current source")
     status = json.loads(manifest.read_text())
     if (status.get("target") != target or status.get("source_sha256") != source_digest(root)
-            or status.get("commit") != commit(root) or status.get("binary_sha256") != sha256(executable)):
+            or status.get("commit") != commit(root)):
         raise ValueError("stale or mixed-source CLI build manifest: " + target)
+    if status.get("binary_sha256") != sha256(executable):
+        # A centrally signed Windows executable legitimately differs from the
+        # built bytes; accept it only with a fail-closed signing record.
+        import windows_signing
+        windows_signing.verify_staged(root, target, status, executable)
     return status

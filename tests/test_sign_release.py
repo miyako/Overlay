@@ -198,8 +198,13 @@ class SigningTests(unittest.TestCase):
             with patch.object(signing.platform, "system", return_value="Linux"), \
                     contextlib.redirect_stdout(io.StringIO()) as text:
                 self.assertEqual(signing.policy_command(self.root, {"GITHUB_OUTPUT": str(output)}), expected)
-            self.assertEqual(text.getvalue().strip(), "apple-notarized" if expected else "unsigned")
-        self.assertEqual(output.read_text(), "apple_signing=false\napple_signing=true\napple_signing=false\napple_signing=true\n")
+            self.assertEqual(text.getvalue().strip(),
+                             "apple-notarized windows-unsigned" if expected else "apple-unsigned windows-unsigned")
+        self.assertEqual(output.read_text(),
+                         "apple_signing=false\nwindows_signing=false\n"
+                         "apple_signing=true\nwindows_signing=false\n"
+                         "apple_signing=false\nwindows_signing=false\n"
+                         "apple_signing=true\nwindows_signing=false\n")
 
     def test_malformed_policy_fails(self):
         for policy in ("{", "[]", '{"schema":true,"apple_notarized_versions":[]}',
@@ -223,8 +228,8 @@ class SigningTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as text:
             self.assertTrue(signing.policy_command(
                 self.root, {"GITHUB_OUTPUT": str(output)}, require_apple_signing=True))
-        self.assertEqual(text.getvalue().strip(), "apple-notarized")
-        self.assertEqual(output.read_text(), "apple_signing=true\n")
+        self.assertEqual(text.getvalue().strip(), "apple-notarized windows-unsigned")
+        self.assertEqual(output.read_text(), "apple_signing=true\nwindows_signing=false\n")
         proof = self.sign(require_apple_signing=True)
         self.assertEqual(proof["notarization"]["status"], "Accepted")
         self.policy.write_text('{"schema":1,"apple_notarized_versions":["0.1.0"]}')
@@ -254,7 +259,28 @@ class SigningTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True), contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(signing.main(
                 ["policy", "--require-apple-signing", "--root", str(self.root)]), 0)
-        self.assertEqual(output.getvalue().strip(), "apple-notarized")
+        self.assertEqual(output.getvalue().strip(), "apple-notarized windows-unsigned")
+
+    def test_windows_signing_policy_versions_and_escalation(self):
+        for policy, expected in ((None, False), (["0.1.0"], True), (["0.2.0"], False), (["*"], True)):
+            if policy is None:
+                self.policy.unlink()
+            else:
+                self.policy.write_text(json.dumps({"schema": 1, "windows_authenticode_versions": policy}))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(signing.windows_signing_policy(self.root), expected)
+        self.policy.write_text(json.dumps({"schema": 1, "windows_authenticode_versions": ["0.1.0"]}))
+        with patch.dict(os.environ, {}, clear=True), contextlib.redirect_stdout(io.StringIO()) as text:
+            self.assertEqual(signing.main(
+                ["policy", "--require-windows-signing", "--root", str(self.root)]), 0)
+        self.assertEqual(text.getvalue().strip(), "apple-unsigned windows-authenticode")
+        for policy in ('{"schema":1,"windows_authenticode_versions":"0.1.0"}',
+                       '{"schema":1,"apple_notarized_versions":[],"windows_authenticode_versions":["*","0.1.0"]}',
+                       '{"schema":1,"apple_notarized_versions":[],"windows_authenticode_versions":[1]}',
+                       '{"schema":1,"extra":[]}'):
+            self.policy.write_text(policy)
+            with self.subTest(policy=policy), self.assertRaises(ValueError):
+                signing.windows_signing_policy(self.root)
 
     def test_preflight_platform_actions_identity_policy_and_commit(self):
         with patch.object(signing.platform, "system", return_value="Linux"), \

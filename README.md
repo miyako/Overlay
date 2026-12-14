@@ -50,6 +50,27 @@ Unsigned downloads may be blocked by Gatekeeper/quarantine; no trust bypass is
 provided. Dependency-manager installation is **not verified**; the instructions
 above describe manual installation, not a tested dependency-manager workflow.
 
+## Optional Windows Authenticode signing
+
+The Windows x64 helper can be Authenticode-signed before assembly by the
+central service in
+[miyako/4d-windows-signing](https://github.com/miyako/4d-windows-signing):
+Azure Trusted Signing with timestamps, an OIDC-verified caller allowlist and a
+machine-readable evidence file published beside
+`Resources/bin/Windows/overlay-cli.exe` in the released ZIP. No signing secret
+is stored in this repository. Release policy
+(`release-policy.json` → `windows_authenticode_versions`, default `[]`) lists
+the versions that must be signed; manual Publish `require_windows_signing` can
+escalate an unsigned version but never downgrade a policy-required one.
+Signing gates fail closed at build verification, assembly, packaging and
+publication, and unsigned releases must not carry signing evidence.
+
+**Status: implemented, not yet exercised.** No central-service enrollment or
+signing run exists for this repository yet, so every released Windows helper so
+far is unsigned and the signed path is `not_run`. See
+[docs/windows-signing.md](docs/windows-signing.md) for the workflow, exact
+publisher identity and enrollment entry.
+
 ## Show a PNG without blocking the form
 
 Put a suitable `overlay.png` on the desktop. Run this from a form method or
@@ -239,8 +260,10 @@ does not establish real cross-application click-through.
   This is scoped user-reported manual success, not separate attestation of hole
   delivery, coordinate accuracy, focus or other platforms.
 - Native Intel/Windows 4D loading, real cross-application hole delivery, real 4D
-  GUI edge cases, focus, mixed DPI, display disconnect, interactive teardown,
-  dependency-manager installation and signing/notarization remain `not_run`.
+  GUI edge cases, focus, mixed DPI, display disconnect, interactive teardown
+  and dependency-manager installation remain `not_run`. Apple signing/notarization
+  is unused for the current release and the Windows Authenticode path is
+  implemented but not yet exercised (see above).
 
 The package was assembled from same-revision native CI binaries, freshly compiled
 and tested as an unpacked source-stripped ZIP on Apple Silicon. Its acceptance

@@ -561,8 +561,9 @@ It never publishes or marks unexecuted Intel/Windows 4D as passed. Its default
 inspection path is unsigned; release signing uses the explicit
 `--require-apple-signing` path documented below.
 
-Keep exactly `.github/workflows/ci.yml` (**CI**), `publish.yml` (**Publish**) and
-`icons.yml` (**Icons**); Icons only regenerates derived icon files when
+Keep exactly `.github/workflows/ci.yml` (**CI**), `publish.yml` (**Publish**),
+`icons.yml` (**Icons**) and `windows-signing.yml` (**Windows signing**, manual
+dispatch only); Icons only regenerates derived icon files when
 `assets/logo.png` changes. **Actions → Publish → Run workflow** accepts **mode** patch/minor/major, default
 patch, and requires **main**. It does not accept or require an existing tag.
 `bump_release.py next --mode MODE` uses the highest stable `X.Y.Z` tag (including
@@ -745,15 +746,17 @@ existing `.4dbase` layout without introducing an application `Contents/` tree.
 
 `release-policy.json` is independent of template identity and is preserved by
 initialization. It defaults to
-`{"schema":1,"apple_notarized_versions":[]}`. List exact component versions
+`{"schema":1,"apple_notarized_versions":[],"windows_authenticode_versions":[]}`.
+List exact component versions
 without `v` to require signed releases; commit the policy before running Publish
 for that next version. Or set the list to exactly `["*"]` to sign **every**
 version with no per-release policy edit (`"*"` cannot be mixed with versions).
 A missing policy or unlisted version means unsigned, malformed
 policy fails closed. Manual release `require_apple_signing` and the helper's
 `--require-apple-signing` can only escalate, never downgrade policy.
-`scripts/sign_release.py policy --root .` emits `apple_signing` without accessing
-secrets; the workflow passes credentials only to the policy-true stage.
+`scripts/sign_release.py policy --root .` emits `apple_signing` and
+`windows_signing` without accessing secrets; the workflow passes credentials
+only to the policy-true stages.
 Merely registering secrets does not change policy, and no secret below is
 required by the free local compiler, unsigned CI inspection or unsigned release.
 
@@ -775,7 +778,17 @@ binds all final asset hashes, refusing changes during host testing. Stable
 outputs are `dist/<repository>.zip`, `.dmg`, `-signing.json` and
 `.acceptance.json`; the latter contains distinct source/compiler/unsigned-host/
 signing/final-host evidence. Signing timestamps and notarization are not
-bit-for-bit reproducibility promises. Windows Authenticode is not implemented.
+bit-for-bit reproducibility promises.
+Windows Authenticode is implemented only through the central service in
+[miyako/4d-windows-signing](https://github.com/miyako/4d-windows-signing); see
+`docs/windows-signing.md`. The policy field is `windows_authenticode_versions`
+(same exact-version/`["*"]`/escalation-only rules as Apple), the executable is
+signed before assembly, evidence is staged beside
+`Resources/bin/Windows/<cli>.exe`, and `scripts/windows_signing.py` plus
+`--require-windows-signing` gates enforce it fail-closed at assembly, packaging
+and publication. It has never been exercised locally: no Actions run, central
+enrollment or real signed executable exists for this repository, so its status
+is `not_run` until an authorized hosted run proves otherwise.
 Never claim a template fixture was Apple-signed using another destination's
 credentials or that a successful CLI/notary check proves native Intel/Windows
 4D loading or Dependency manager installation.

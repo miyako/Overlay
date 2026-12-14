@@ -89,6 +89,7 @@ def matrix(config):
 
 def assemble(root=ROOT):
     from build_provenance import verify
+    import windows_signing
     root = Path(root)
     config = load_config(root, initialized=True, repository=os.environ.get("GITHUB_REPOSITORY"))
     destination = root / "component" / config["repository"] / "Resources" / "bin"
@@ -96,6 +97,7 @@ def assemble(root=ROOT):
         raise ValueError("resource assembly destination must not traverse symlinks")
     mac = destination / "macOS" / config["cli"]
     windows = destination / "Windows" / (config["cli"] + ".exe")
+    evidence = destination / "Windows" / (config["cli"] + ".exe.signing-evidence.json")
     inputs = [root / "build" / target / (config["cli"] + (".exe" if target == "windows-x64" else ""))
               for target in TARGETS]
     if not all(path.is_file() and not path.is_symlink() for path in inputs):
@@ -109,6 +111,13 @@ def assemble(root=ROOT):
     mac.chmod(0o755)
     shutil.copyfile(inputs[2], windows)
     windows.chmod(0o755)
+    if windows_signing.record_path(root).is_file():
+        # The staged record was already validated by verify() above; publish the
+        # exact central evidence beside the signed executable.
+        windows_signing.verify_record(root)
+        shutil.copyfile(windows_signing.evidence_copy_path(root), evidence)
+    elif evidence.exists():
+        raise ValueError("unsigned Windows resources must not carry signing evidence")
     from generate_icons import generate as copy_icons
     copy_icons(root)  # logo.png/logo.svg from assets/ into the same Resources folder
     return destination

@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Verify downloaded accepted assets before creating a release tag and publication."""
 import argparse
+import hashlib
+import json
 from pathlib import Path
 import re
 import subprocess
+import zipfile
 
 from build_provenance import commit, sha256, source_digest
 from ci_config import ROOT, TARGETS, load_config
+import windows_signing
 from release_ref import create_tag as create_release_tag, verify as verify_tag
-from sign_release import release_policy, submission_uuid
+from sign_release import release_policy, submission_uuid, windows_signing_policy
 from test_4d import _read_json, validate_status
 
 
@@ -50,11 +54,49 @@ def verify_signing_proof(root, config, revision, compile_input, unsigned_hash, a
     return proof
 
 
-def verify_assets(root, repository, tag, revision, apple_signing=False):
+def verify_windows_signature(root, config, archive_path, record):
+    """The published ZIP must contain the recorded signed executable and evidence."""
+    if (not isinstance(record, dict) or not re.fullmatch(r"[0-9a-f]{64}", str(record.get(
+            "signed_sha256", ""))) or not re.fullmatch(r"[0-9a-f]{64}", str(record.get(
+            "unsigned_sha256", ""))) or record.get("service_workflow_ref")
+            != windows_signing.CENTRAL_WORKFLOW
+            or record.get("policy_ref") != windows_signing.CENTRAL_POLICY
+            or not re.fullmatch(r"[0-9a-f]{40}", str(record.get("policy_sha", "")))):
+        raise ValueError("windows signing step does not identify the central service record")
+    name = config["cli"] + ".exe"
+    prefix = config["repository"] + ".4dbase/Resources/bin/Windows/"
+    with zipfile.ZipFile(archive_path) as zipped:
+        names = set(zipped.namelist())
+        if {prefix + name, prefix + name + ".signing-evidence.json"} - names:
+            raise ValueError("published ZIP is missing the signed Windows executable or evidence")
+        binary = zipped.read(prefix + name)
+        evidence = zipped.read(prefix + name + ".signing-evidence.json")
+    if hashlib.sha256(binary).hexdigest() != record["signed_sha256"]:
+        raise ValueError("published Windows executable differs from the signed record")
+    try:
+        parsed = json.loads(evidence)
+        files = parsed.get("files") if isinstance(parsed, dict) else None
+        source = parsed.get("source") if isinstance(parsed, dict) else None
+        valid = (isinstance(files, list) and len(files) == 1
+                 and isinstance(files[0], dict)
+                 and hashlib.sha256(binary).hexdigest() == str(files[0].get("signed_sha256", ""))
+                 and isinstance(source, dict)
+                 and source.get("service_workflow_ref") == windows_signing.CENTRAL_WORKFLOW
+                 and source.get("policy_sha") == record["policy_sha"])
+    except json.JSONDecodeError:
+        valid = False
+    if not valid:
+        raise ValueError("published signing evidence does not match the signed executable")
+
+
+def verify_assets(root, repository, tag, revision, apple_signing=False,
+                  windows_signing=False):
     root = Path(root).resolve()
     config = load_config(root, initialized=True, repository=repository, tag=tag)
     if release_policy(root) and not apple_signing:
         raise ValueError("publication cannot downgrade the version signing policy")
+    if windows_signing_policy(root) and not windows_signing:
+        raise ValueError("publication cannot downgrade the Windows signing policy")
     if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("asset verification requires the normalized release SHA")
     if commit(root) != revision:
@@ -107,6 +149,11 @@ def verify_assets(root, repository, tag, revision, apple_signing=False):
         expected += ["dist/" + name + ".dmg", "dist/" + name + "-signing.json"]
     elif not isinstance(steps.get("signing"), dict) or steps["signing"].get("status") != "not_run":
         raise ValueError("unsigned publication must not conceal signing evidence")
+    if windows_signing:
+        windows_record = passed("windows_signing")
+    elif not isinstance(steps.get("windows_signing"), dict) or \
+            steps["windows_signing"].get("status") != "not_run":
+        raise ValueError("unsigned publication must not conceal Windows signing evidence")
     assets = report.get("assets")
     if (not isinstance(assets, list) or len(assets) != len(expected)
             or not all(isinstance(asset, dict) for asset in assets)
@@ -123,6 +170,8 @@ def verify_assets(root, repository, tag, revision, apple_signing=False):
                 or path.stat().st_size != asset["bytes"] or sha256(path) != asset["sha256"]):
             raise ValueError("downloaded asset does not match accepted bytes: " + path.name)
         paths.append(path)
+    if windows_signing:
+        verify_windows_signature(root, config, paths[0], windows_record)
     if apple_signing:
         unsigned = report.get("unsigned_artifact")
         if (not isinstance(unsigned, dict) or unsigned.get("path") != expected[0]
@@ -139,8 +188,9 @@ def verify_assets(root, repository, tag, revision, apple_signing=False):
     return [*paths, evidence]
 
 
-def publish(root, repository, tag, revision, apple_signing=False, *, create_tag=False):
-    assets = verify_assets(root, repository, tag, revision, apple_signing)
+def publish(root, repository, tag, revision, apple_signing=False, windows_signing=False,
+            *, create_tag=False):
+    assets = verify_assets(root, repository, tag, revision, apple_signing, windows_signing)
     if create_tag:
         create_release_tag(root, repository, tag, revision)
     else:
@@ -151,6 +201,8 @@ def publish(root, repository, tag, revision, apple_signing=False, *, create_tag=
         + ("macOS CLI and native libraries are Developer ID signed; the DMG is notarized and stapled. "
            "The dependency-manager ZIP was repacked from that final mounted DMG. "
            if apple_signing else "Unsigned release; no Apple credentials were used. ")
+        + ("The Windows CLI is Authenticode signed through the shared central signing service; "
+           "its evidence ships beside the executable. " if windows_signing else "")
         + "Adjacent acceptance evidence binds the assets, source revision, native manifests and host reports. "
         "Native Intel/Windows 4D and installed-release download checks remain separate observations.")
     subprocess.run(["gh", "release", "create", tag, *(str(path) for path in assets),
@@ -165,6 +217,7 @@ def main():
     parser.add_argument("--tag", required=True)
     parser.add_argument("--sha", required=True)
     parser.add_argument("--require-apple-signing", action="store_true")
+    parser.add_argument("--require-windows-signing", action="store_true")
     parser.add_argument("--publish", action="store_true",
                         help="publish verified assets; default only verifies without creating tags/releases")
     parser.add_argument("--create-tag", action="store_true",
@@ -175,10 +228,10 @@ def main():
             raise ValueError("--create-tag requires --publish")
         if args.publish:
             publish(args.root, args.repository, args.tag, args.sha, args.require_apple_signing,
-                    create_tag=args.create_tag)
+                    args.require_windows_signing, create_tag=args.create_tag)
         else:
             for asset in verify_assets(args.root, args.repository, args.tag, args.sha,
-                                       args.require_apple_signing):
+                                       args.require_apple_signing, args.require_windows_signing):
                 print(asset)
     except (ValueError, OSError, TypeError, KeyError, subprocess.SubprocessError) as error:
         parser.exit(2, f"release asset verification/publication failed: {error}\n")
