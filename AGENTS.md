@@ -786,8 +786,10 @@ Windows Authenticode is implemented only through the central service in
 signed before assembly, evidence is staged beside
 `Resources/bin/Windows/<cli>.exe`, and `scripts/windows_signing.py` plus
 `--require-windows-signing` gates enforce it fail-closed at assembly, packaging
-and publication. It has never been exercised locally: no Actions run, central
-enrollment or real signed executable exists for this repository, so its status
+and publication. The repository is enrolled in the central service allowlist
+([miyako/4d-windows-signing#81](https://github.com/miyako/4d-windows-signing/pull/81)),
+but the path has never been exercised: no Actions run or real signed
+executable exists for this repository, so its status
 is `not_run` until an authorized hosted run proves otherwise.
 Never claim a template fixture was Apple-signed using another destination's
 credentials or that a successful CLI/notary check proves native Intel/Windows

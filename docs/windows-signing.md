@@ -6,10 +6,12 @@ before assembly. Signing uses Azure Trusted Signing; private keys never leave
 the service and this repository holds no signing secret. The architecture,
 reusable workflow and evidence format follow [miyako/shadow](https://github.com/miyako/shadow).
 
-Status: **implemented and regression-tested with synthetic artifacts; never
-exercised end-to-end locally.** No GitHub Actions run, central enrollment or
-real signed executable exists yet — those steps require explicit user
-authorization and Actions execution.
+Status: **implemented and regression-tested with synthetic artifacts; not yet
+exercised end-to-end.** The repository is enrolled in the central service
+([miyako/4d-windows-signing#81](https://github.com/miyako/4d-windows-signing/pull/81),
+merged as `c812545` after its `policy-check` passed), but no GitHub Actions run
+or real signed executable exists yet — the signing canary must still be
+dispatched to prove the path.
 
 ## Enrollment (performed once, by the service maintainer)
 

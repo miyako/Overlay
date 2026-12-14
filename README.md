@@ -65,9 +65,11 @@ escalate an unsigned version but never downgrade a policy-required one.
 Signing gates fail closed at build verification, assembly, packaging and
 publication, and unsigned releases must not carry signing evidence.
 
-**Status: implemented, not yet exercised.** No central-service enrollment or
-signing run exists for this repository yet, so every released Windows helper so
-far is unsigned and the signed path is `not_run`. See
+**Status: implemented; enrolled; not yet exercised.** The repository is
+enrolled in the central service allowlist
+([miyako/4d-windows-signing#81](https://github.com/miyako/4d-windows-signing/pull/81)),
+but no signing run has executed yet, so every released Windows helper so far is
+unsigned and the signed path is `not_run`. See
 [docs/windows-signing.md](docs/windows-signing.md) for the workflow, exact
 publisher identity and enrollment entry.
 
