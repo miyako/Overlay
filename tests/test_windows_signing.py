@@ -286,6 +286,71 @@ class WindowsSigningTests(unittest.TestCase):
                     self.assertRaises(windows_signing.SigningError):
                 windows_signing.env_expected({**env, **updates})
 
+    def run_metadata(self, run_updates=None, artifact_updates=None):
+        run = {
+            "id": int(self.expected["run_id"]), "run_attempt": int(self.expected["run_attempt"]),
+            "event": "workflow_dispatch", "path": ".github/workflows/publish.yml",
+            "head_branch": "main", "head_sha": self.commit, "repository": {"id": 1234},
+        }
+        artifact = {
+            "id": int(self.expected["artifact_id"]), "expired": False,
+            "name": f"windows-signed-{self.expected['run_id']}-{self.expected['run_attempt']}",
+            "digest": self.expected["artifact_digest"],
+            "workflow_run": {"id": int(self.expected["run_id"]), "head_sha": self.commit,
+                             "repository_id": 1234},
+        }
+        run.update(run_updates or {})
+        artifact.update(artifact_updates or {})
+        return lambda api, token, endpoint: artifact if "/artifacts/" in endpoint else run
+
+    def test_run_metadata_matches_real_api_shape(self):
+        # The REST API reports the workflow path without a leading slash.
+        with patch.object(windows_signing, "get_json", self.run_metadata()):
+            expected = windows_signing.verify_run_metadata(
+                dict(self.expected), "https://api.github.com", "token")
+        self.assertEqual(expected["signing_run_attempt"], self.expected["run_attempt"])
+        for label, run, artifact in (
+                ("leading slash", {"path": "/.github/workflows/publish.yml"}, None),
+                ("ci workflow", {"path": ".github/workflows/ci.yml"}, None),
+                ("branch", {"head_branch": "feature"}, None),
+                ("event", {"event": "push"}, None),
+                ("attempt", {"run_attempt": 3}, None),
+                ("later attempt", None, {"name": "windows-signed-12345-3"}),
+                ("other run", None, {"name": "windows-signed-99999-1"}),
+                ("expired", None, {"expired": True}),
+                ("digest", None, {"digest": "sha256:" + "3" * 64})):
+            with self.subTest(label=label), \
+                    patch.object(windows_signing, "get_json", self.run_metadata(run, artifact)), \
+                    self.assertRaises(windows_signing.SigningError):
+                windows_signing.verify_run_metadata(
+                    dict(self.expected), "https://api.github.com", "token")
+
+    def test_rerun_of_failed_jobs_accepts_earlier_signing_attempt(self):
+        # Attempt 3 re-runs only the compile job; signing jobs from attempt 2 are reused.
+        expected = {**self.expected, "run_attempt": "3"}
+        with patch.object(windows_signing, "get_json", self.run_metadata(
+                {"run_attempt": 3}, {"name": "windows-signed-12345-2"})):
+            expected = windows_signing.verify_run_metadata(
+                expected, "https://api.github.com", "token")
+        self.assertEqual(expected["signing_run_attempt"], "2")
+        windows_signing.verify_evidence(self.signed_dir, expected, self.name)
+        self.prepare_resources_and_icons()
+        with patch.dict(os.environ, {}, clear=True):
+            record = windows_signing.apply_signed(self.root, self.signed_dir, expected)
+        self.assertEqual(record["run_attempt"], "2")
+        mismatched = {**expected, "signing_run_attempt": "1"}
+        with self.assertRaisesRegex(windows_signing.SigningError, "expected caller, run"):
+            windows_signing.verify_evidence(self.signed_dir, mismatched, self.name)
+
+    def test_command_failure_is_a_nonzero_process_exit(self):
+        import subprocess
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "windows_signing.py"), "verify",
+             "--signed-dir", str(self.signed_dir)],
+            env={"PATH": os.environ.get("PATH", "")}, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("ERROR:", result.stderr)
+
     def test_assemble_stages_evidence_next_to_signed_executable(self):
         self.prepare_resources_and_icons()
         destination = self.fixture.component / "Resources" / "bin"

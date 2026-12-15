@@ -36,6 +36,11 @@ CALLER_WORKFLOW_REFS = (
     "miyako/Overlay/.github/workflows/windows-signing.yml@refs/heads/main",
     "miyako/Overlay/.github/workflows/publish.yml@refs/heads/main",
 )
+# The REST API reports a run's workflow path without a leading slash.
+CALLER_WORKFLOW_PATHS = (
+    ".github/workflows/windows-signing.yml",
+    ".github/workflows/publish.yml",
+)
 CENTRAL_WORKFLOW = (
     "miyako/4d-windows-signing/.github/workflows/sign-windows.yml"
     "@64b109de5473650452815bffe045dc2006abfaf4"
@@ -152,8 +157,7 @@ def verify_run_metadata(expected, api_url, token):
             or str(run.get("id")) != expected["run_id"]
             or run.get("run_attempt") != int(expected["run_attempt"])
             or run.get("event") != "workflow_dispatch"
-            or run.get("path") not in ("/.github/workflows/windows-signing.yml",
-                                       "/.github/workflows/publish.yml")
+            or run.get("path") not in CALLER_WORKFLOW_PATHS
             or run.get("head_branch") != "main"
             or run.get("head_sha") != expected["head_sha"]
             or str((run.get("repository") or {}).get("id")) != REPOSITORY_ID):
@@ -161,17 +165,28 @@ def verify_run_metadata(expected, api_url, token):
     artifact = get_json(api_url, token,
                         f"/repos/{REPOSITORY}/actions/artifacts/{expected['artifact_id']}")
     workflow_run = artifact.get("workflow_run") if isinstance(artifact, dict) else None
+    # A re-run of only the failed downstream jobs reuses the signing jobs of an
+    # earlier attempt of this same run; accept that attempt, never a later one.
+    name = re.fullmatch(rf"windows-signed-{re.escape(expected['run_id'])}-([1-9][0-9]*)",
+                        str(artifact.get("name", "")) if isinstance(artifact, dict) else "")
     if (not isinstance(workflow_run, dict)
+            or name is None
+            or int(name.group(1)) > int(expected["run_attempt"])
             or str(artifact.get("id")) != expected["artifact_id"]
             or artifact.get("expired")
-            or artifact.get("name")
-            != f"windows-signed-{expected['run_id']}-{expected['run_attempt']}"
             or normalize_digest(artifact.get("digest"))
             != normalize_digest(expected["artifact_digest"])
             or str(workflow_run.get("id")) != expected["run_id"]
             or workflow_run.get("head_sha") != expected["head_sha"]
             or str(workflow_run.get("repository_id")) != REPOSITORY_ID):
         raise SigningError("signed artifact metadata does not match this run and output")
+    expected["signing_run_attempt"] = name.group(1)
+    return expected
+
+
+def signing_attempt(expected):
+    """Attempt whose signing jobs produced the artifact (defaults to the current one)."""
+    return expected.get("signing_run_attempt") or expected["run_attempt"]
 
 
 def verify_evidence(signed_dir, expected, name=None):
@@ -200,7 +215,7 @@ def verify_evidence(signed_dir, expected, name=None):
             or source.get("event") != "workflow_dispatch"
             or source.get("commit") != expected["head_sha"]
             or str(source.get("run_id")) != expected["run_id"]
-            or str(source.get("run_attempt")) != expected["run_attempt"]
+            or str(source.get("run_attempt")) != signing_attempt(expected)
             or str(source.get("artifact_id")) != expected["unsigned_artifact_id"]
             or normalize_digest(source.get("artifact_sha256"))
             != normalize_digest(expected["unsigned_artifact_digest"])
@@ -270,7 +285,7 @@ def apply_signed(root, signed_dir, expected):
         "policy_sha": evidence["source"]["policy_sha"],
         "commit": expected["head_sha"],
         "run_id": expected["run_id"],
-        "run_attempt": expected["run_attempt"],
+        "run_attempt": signing_attempt(expected),
     }
     record_path(root).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     verify_record(root)
@@ -371,4 +386,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
