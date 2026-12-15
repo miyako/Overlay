@@ -358,6 +358,16 @@ def prepare_payload(root, scratch, config, unsigned):
         raise SigningError("component directories must not be symlinks")
     shutil.copytree(component, mirror / "component" / config["repository"], symlinks=True)
     (mirror / "build").mkdir()
+    # A centrally signed Windows executable ships its evidence in the component;
+    # package() only accepts that evidence alongside the staged signing record.
+    windows = root / "build" / "windows-x64"
+    if (windows / "windows-signing.json").exists():
+        (mirror / "build" / "windows-x64").mkdir()
+        for name in ("windows-signing.json", "windows-signing-evidence.json"):
+            source = windows / name
+            if not source.is_file() or source.is_symlink():
+                raise SigningError("staged Windows signing record is incomplete: " + name)
+            shutil.copy2(source, mirror / "build" / "windows-x64" / name)
     marker = json.loads((root / "build/compile-status.json").read_text(encoding="utf-8"))
     marker["project"] = "component/" + config["repository"] + "/Project/" + config["repository"] + ".4DProject"
     (mirror / "build/compile-status.json").write_text(json.dumps(marker), encoding="utf-8")

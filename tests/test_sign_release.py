@@ -547,6 +547,27 @@ class SigningTests(unittest.TestCase):
             self.sign()
         self.assertEqual(self.tools.calls, [[signing.GIT, "rev-parse", "HEAD"]])
 
+    def test_payload_reproduces_package_with_signed_windows_evidence(self):
+        # Apple signing runs after central Windows signing staged its evidence.
+        record = self.root / "build/windows-x64/windows-signing.json"
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text("{}")
+        (record.parent / "windows-signing-evidence.json").write_text("{}")
+        (self.fixture.component / "Resources/bin/Windows/uuid-test.exe.signing-evidence.json"
+         ).write_text("{}")
+        self.fixture.write_status()
+        unsigned = package_component.package(self.root, repository="miyako/UuidTest", tag="0.1.0")
+        config = signing.load_config(self.root, initialized=True)
+        scratch = self.root / "build/payload-test"
+        scratch.mkdir()
+        payload, staged = signing.prepare_payload(self.root, scratch, config, unsigned)
+        self.assertTrue((staged / "Resources/bin/Windows/uuid-test.exe.signing-evidence.json").is_file())
+        (record.parent / "windows-signing-evidence.json").unlink()
+        shutil.rmtree(scratch)
+        scratch.mkdir()
+        with self.assertRaisesRegex(signing.SigningError, "record is incomplete"):
+            signing.prepare_payload(self.root, scratch, config, unsigned)
+
     def test_snapshot_checks_windows_docs_layout_and_permissions(self):
         before = {"a": (b"old", 0o755), "b": (b"stable", 0o644), "dir": (None, 0o755)}
         signing.assert_immutable(before, dict(before, a=(b"signed", 0o755)), ["a"])
