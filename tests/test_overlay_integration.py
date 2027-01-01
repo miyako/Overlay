@@ -50,7 +50,7 @@ class OverlayIntegrationTests(unittest.TestCase):
             "template.json", "package.json", "README.md", "cli/main.cpp", "cli/README.md",
             "component/Overlay/Documentation/Classes/Overlay.md",
             "tests/host/Project/Sources/Methods/Smoke.4dm",
-            "tests/host/contract.json", "tests/test_cli.py",
+            "tests/host/contract.json", "tests/test_cli.py", "Info.plist",
         })
 
     def test_real_compiler_metadata_recorded(self):

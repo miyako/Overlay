@@ -239,7 +239,7 @@ placement **without showing a window**. For macOS, substitute your installed
 component and PNG paths:
 
 ```sh
-"/path/to/Overlay.4dbase/Resources/bin/macOS/overlay-cli" validate \
+"/path/to/Overlay.4dbase/Contents/Resources/bin/macOS/overlay-cli" validate \
   --image "/path/to/overlay.png" --x 100 --y 100 --mode clickable
 ```
 
@@ -290,4 +290,4 @@ asynchronously. For native diagnostics:
 
 | Command | Version response |
 |---|---|
-| `overlay-cli --version` | `{"protocol":1,"version":"0.1.4"}` + LF |
+| `overlay-cli --version` | `{"protocol":1,"version":"21.0.0"}` + LF |

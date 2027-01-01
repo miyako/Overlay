@@ -44,10 +44,10 @@ def verify_signing_proof(root, config, revision, compile_input, unsigned_hash, a
                    or entry.get("verified") is not True for entry in signed)):
         raise ValueError("signing proof requires verified CLI and native Libraries")
     paths = [entry["path"] for entry in signed]
-    cli = "Resources/bin/macOS/" + config["cli"]
+    cli = "Contents/Resources/bin/macOS/" + config["cli"]
     if (len(set(paths)) != len(paths)
-            or not {cli, "Libraries/lib4d-arm64.dylib"} <= set(paths)
-            or any(path != cli and (not path.startswith("Libraries/")
+            or not {cli, "Contents/Libraries/lib4d-arm64.dylib"} <= set(paths)
+            or any(path != cli and (not path.startswith("Contents/Libraries/")
                    or any(token in ("", ".", "..") for token in path.split("/"))
                    or "\\" in path or ":" in path) for path in paths)):
         raise ValueError("signing proof paths must identify the configured CLI and native Libraries")
@@ -64,7 +64,7 @@ def verify_windows_signature(root, config, archive_path, record):
             or not re.fullmatch(r"[0-9a-f]{40}", str(record.get("policy_sha", "")))):
         raise ValueError("windows signing step does not identify the central service record")
     name = config["cli"] + ".exe"
-    prefix = config["repository"] + ".4dbase/Resources/bin/Windows/"
+    prefix = config["repository"] + ".4dbase/Contents/Resources/bin/Windows/"
     with zipfile.ZipFile(archive_path) as zipped:
         names = set(zipped.namelist())
         if {prefix + name, prefix + name + ".signing-evidence.json"} - names:
