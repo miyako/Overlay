@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import plistlib
 
 from ci_config import ROOT, load_config
 from initialize import github_repository
@@ -114,6 +115,18 @@ def plan(root, version, repository=None):
 
     for relative in ("template.json", "package.json"):
         metadata(relative)
+
+    info_path = root / "Info.plist"
+    if info_path.exists():
+        before_info = info_path.read_text(encoding="utf-8")
+        info = plistlib.loads(before_info.encode("utf-8"))
+        if (info.get("CFBundleShortVersionString") != old
+                or info.get("CFBundleVersion") != old):
+            raise ValueError("inconsistent component version in Info.plist")
+        info["CFBundleShortVersionString"] = version
+        info["CFBundleVersion"] = version
+        save("Info.plist", before_info,
+             plistlib.dumps(info, fmt=plistlib.FMT_XML, sort_keys=False).decode("utf-8"))
 
     # These are protocol examples, not arbitrary SemVer mentions in prose, URLs,
     # dependency manifests, compiler pins, or historical release instructions.
@@ -259,7 +272,9 @@ def next_version(root, mode, repository=None, *, tags=None):
         raise ValueError("tags must be a list of tag names")
     releases = [stable(tag.removeprefix("v")) for tag in tags
                 if re.fullmatch("v?" + STABLE, tag)]
-    base = max(releases) if releases else stable(config["version"])
+    base = (max([stable(config["version"]), *releases])
+            if (Path(root) / "Info.plist").is_file()
+            else (max(releases) if releases else stable(config["version"])))
     major, minor, patch = base
     value = {"patch": (major, minor, patch + 1), "minor": (major, minor + 1, 0),
              "major": (major + 1, 0, 0)}[mode]

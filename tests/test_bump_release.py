@@ -366,6 +366,12 @@ class AdoptedReleaseTagTests(unittest.TestCase):
             target = self.root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / relative, target)
+        # Keep this legacy-history fixture independent of the adopted 21.x source.
+        current = config["version"]
+        for relative in files:
+            target = self.root / relative
+            target.write_text(target.read_text(encoding="utf-8").replace(current, "0.1.0"),
+                              encoding="utf-8")
         self.repository = "owner/" + config["repository"]
         self.git("init", "-q")
         self.git("config", "user.name", "Release fixture")
@@ -373,7 +379,7 @@ class AdoptedReleaseTagTests(unittest.TestCase):
         self.git("remote", "add", "origin", "https://github.com/" + self.repository + ".git")
         self.git("add", "--", ".")
         self.git("commit", "-q", "-m", "adopted fixture")
-        self.version = config["version"]
+        self.version = json.loads((self.root / "template.json").read_text())["version"]
 
     def git(self, *args):
         return subprocess.run(["git", *args], cwd=self.root, check=True,

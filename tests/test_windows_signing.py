@@ -389,7 +389,7 @@ class WindowsSigningTests(unittest.TestCase):
             # pipeline compiles after assembly, so refresh the compile marker.
             self.fixture.write_status()
             archive = self.fixture.package()
-        prefix = (self.fixture.config["repository"] + ".4dbase/"
+        prefix = (self.fixture.config["repository"] + ".4dbase/Contents/"
                   "Resources/bin/Windows/")
         with zipfile.ZipFile(archive) as zipped:
             binary = zipped.read(prefix + self.name)
@@ -425,7 +425,7 @@ class WindowsSigningTests(unittest.TestCase):
         record = windows_signing.staged_record(self.root)
         config = self.fixture.config
         release_assets.verify_windows_signature(self.root, config, archive, record)
-        prefix = (config["repository"] + ".4dbase/Resources/bin/Windows/")
+        prefix = (config["repository"] + ".4dbase/Contents/Resources/bin/Windows/")
         tampered = self.root / "dist" / "tampered.zip"
         with zipfile.ZipFile(archive) as source, zipfile.ZipFile(tampered, "w") as output:
             for entry in source.infolist():
